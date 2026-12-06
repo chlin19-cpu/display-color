@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1e293b"><link rel="manifest" href="/manifest.json"><link rel="icon" href="/icon.svg">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<title>顯示器色度與色域計算系統</title>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+:root{--bg:#f1f5f9;--card:#fff;--fg:#0f172a;--mut:#64748b;--line:#cbd5e1;--pri:#2563eb;--pri-h:#1d4ed8;--ok:#10b981}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Noto Sans TC",sans-serif;background:var(--bg);color:var(--fg);line-height:1.5;padding-bottom:40px}
+header{background:#0f172a;color:#fff;padding:14px 20px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
+header h1{margin:0;font-size:18px;font-weight:700}
+header .sub{font-size:12px;color:#94a3b8}
+.tabs{display:flex;background:#1e293b;padding:0 12px;gap:4px;overflow-x:auto}
+.tab{padding:12px 16px;color:#94a3b8;font-weight:600;font-size:14px;cursor:pointer;border-bottom:3px solid transparent;white-space:nowrap}
+.tab.active{color:#38bdf8;border-bottom-color:#38bdf8;background:rgba(255,255,255,.04)}
+.container{max-width:1240px;margin:16px auto;padding:0 14px}
+.page{display:none}.page.active{display:block}
+.grid-2{display:grid;grid-template-columns:1fr 1.15fr;gap:16px}
+@media(max-width:960px){.grid-2{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:15px;margin-bottom:14px}
+.card h2{margin:0 0 12px;font-size:16px;font-weight:700;color:#1e293b;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e2e8f0;padding-bottom:8px;flex-wrap:wrap;gap:8px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+label{font-size:13px;font-weight:600;color:#334155}
+select,input[type="number"],input[type="text"]{font:inherit;font-size:13px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--fg)}
+input[type="file"]{font-size:12px;max-width:210px}
+button{font:inherit;font-size:13px;font-weight:600;padding:8px 14px;border:0;border-radius:8px;background:var(--pri);color:#fff;cursor:pointer}
+button:hover{background:var(--pri-h)}button.sec{background:#e2e8f0;color:#1e293b}button.ok{background:var(--ok)}button.sm{padding:5px 10px;font-size:12px}
+table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+th,td{border:1px solid #e2e8f0;padding:6px;text-align:center}
+th{background:#f8fafc;font-weight:700;color:#334155}
+td input{width:64px;padding:4px;text-align:center;border:1px solid #cbd5e1;border-radius:4px}
+td input.nm-in{width:74px;text-align:left}
+.swatch{display:inline-block;width:18px;height:18px;border-radius:4px;border:1px solid rgba(0,0,0,.2);vertical-align:middle}
+.kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:12px}
+.kpi{background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px}
+.kpi .lbl{font-size:11px;color:var(--mut);font-weight:600}
+.kpi .val{font-size:18px;font-weight:800;color:#0f172a;margin-top:2px}
+.kpi .sub{font-size:11px;color:#475569}
+.canvas-wrap{width:100%;display:flex;flex-direction:column;align-items:center;background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:10px}
+canvas{max-width:100%;height:auto;border-radius:4px}
+.hint{font-size:12px;color:var(--mut);margin:4px 0 8px}
+.slider-box{background:#f8fafc;padding:10px 12px;border-radius:8px;border:1px solid #e2e8f0;margin-bottom:12px}
+</style></head><body>
+
+<header>
+  <div>
+    <h1>🔬 顯示器色度與色域計算系統</h1>
+    <div class="sub">TFT-LCD 光譜模擬 &bull; EPD 3D 色域體積 &bull; CIE 色座標轉換與 &Delta;E<sub>00</sub></div>
+  </div>
+</header>
+
+<div class="tabs">
+  <div class="tab active" onclick="switchTab(0)">1. LCD 色域與光譜模擬</div>
+  <div class="tab" onclick="switchTab(1)">2. EPD 反射對比與 3D 色域體積</div>
+  <div class="tab" onclick="switchTab(2)">3. 色座標轉換與 &Delta;E<sub>00</sub> 計算</div>
+</div>
+
+<div class="container">
+  <!-- TAB 1: LCD -->
+  <div id="page-0" class="page active">
+    <div class="grid-2">
+      <div>
+        <div class="card">
+          <h2>光譜來源設定 (380nm ~ 780nm)</h2>
+          <div class="hint">可直接使用內建光譜，或上傳 <b>.xls / .xlsx / .csv / .txt</b>（自動解析波長與光譜強度並線性內插對齊）。</div>
+          <div class="row">
+            <label style="width:86px">背光 (BL)：</label>
+            <select id="lcd-bl-preset" onchange="onLcdPresetChange()" style="flex:1">
+              <option value="ksf">內建：KSF (PFS) 窄波紅粉高色域 LED</option>
+              <option value="qd">內建：QD (量子點) 廣色域背光</option>
+              <option value="yag">內建：傳統 YAG 藍光+黃粉 LED (NTSC ~72%)</option>
+              <option value="oled">內建：RGB OLED 窄波發光光譜</option>
+              <option value="custom">自訂上傳檔案...</option>
+            </select>
+          </div>
+          <div class="row">
+            <label style="width:86px">上傳 BL 檔：</label>
+            <input type="file" id="file-bl" accept=".txt,.csv,.xls,.xlsx" onchange="handleSpectrumUpload(event,'bl')">
+            <span id="bl-status" class="hint"></span>
+          </div>
+          <hr style="border:0;border-top:1px solid #e2e8f0;margin:10px 0">
+          <div class="row">
+            <label style="width:86px">Color Filter：</label>
+            <select id="lcd-cf-preset" onchange="onLcdPresetChange()" style="flex:1">
+              <option value="high">內建：高色域 CF (NTSC 92%+ 適用)</option>
+              <option value="std">內建：標準穿透型 CF (NTSC 72% 適用)</option>
+              <option value="custom">自訂上傳檔案...</option>
+            </select>
+          </div>
+          <div class="hint">若 Excel/TXT 包含 4 欄 [波長, R, G, B] 可一次匯入；亦可分別上傳 R / G / B 單獨檔案。</div>
+          <div class="row">
+            <label style="width:86px">一鍵匯入RGB：</label>
+            <input type="file" id="file-cf-all" accept=".txt,.csv,.xls,.xlsx" onchange="handleCfMultiUpload(event)">
+          </div>
+          <div class="row">
+            <label style="width:86px">個別上傳：</label>
+            <b style="color:#ef4444">R</b><input type="file" accept=".txt,.csv,.xls,.xlsx" onchange="handleSpectrumUpload(event,'r')" style="width:105px">
+            <b style="color:#10b981">G</b><input type="file" accept=".txt,.csv,.xls,.xlsx" onchange="handleSpectrumUpload(event,'g')" style="width:105px">
+            <b style="color:#3b82f6">B</b><input type="file" accept=".txt,.csv,.xls,.xlsx" onchange="handleSpectrumUpload(event,'b')" style="width:105px">
+          </div>
+          <div id="cf-status" class="hint"></div>
+          <div class="slider-box">
+            <div class="row" style="justify-content:space-between;margin-bottom:4px">
+              <label>🧪 CF 膜厚 / 濃度微調模擬：<span id="cf-thick-val" style="color:var(--pri)">1.00x</span></label>
+              <button class="sec sm" onclick="document.getElementById('cf-thick').value=1;calcLCD()">重設 1.0x</button>
+            </div>
+            <input type="range" id="cf-thick" min="0.5" max="1.6" step="0.05" value="1.0" oninput="calcLCD()" style="width:100%">
+            <div class="hint" style="margin:0">調整色阻厚度可即時觀察「色域提升 vs 穿透率下降」的 Trade-off。</div>
+          </div>
+          <div class="row">
+            <label>疊圖標準：</label>
+            <select id="lcd-ref-std" onchange="calcLCD()">
+              <option value="NTSC">NTSC (1953)</option>
+              <option value="sRGB">sRGB / Rec.709</option>
+              <option value="DCI-P3" selected>DCI-P3</option>
+              <option value="AdobeRGB">Adobe RGB</option>
+              <option value="BT2020">BT.2020</option>
+            </select>
+            <label style="margin-left:6px">色度圖：</label>
+            <select id="lcd-diagram-type" onchange="calcLCD()">
+              <option value="1931">CIE 1931 (x, y)</option>
+              <option value="1976">CIE 1976 (u', v')</option>
+            </select>
+          </div>
+        </div>
+        <div class="card">
+          <h2>光譜曲線預覽 (BL &amp; CF R/G/B)</h2>
+          <div class="canvas-wrap"><canvas id="cv-spectrum" width="540" height="220"></canvas></div>
+        </div>
+      </div>
+      <div>
+        <div class="card">
+          <h2><span>LCD 色域與光學計算結果</span><button class="ok sm" onclick="exportCanvas('cv-lcd-gamut','LCD_Gamut_Chart.png')">📥 匯出色座標圖檔 (PNG)</button></h2>
+          <div class="kpi-grid" id="lcd-kpis"></div>
+          <div class="canvas-wrap"><canvas id="cv-lcd-gamut" width="560" height="500"></canvas></div>
+          <table>
+            <thead><tr><th>原色 / 白點</th><th>CIE x</th><th>CIE y</th><th>CIE u'</th><th>CIE v'</th><th>相對亮度 Y%</th></tr></thead>
+            <tbody id="lcd-table-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 2: EPD -->
+  <div id="page-1" class="page">
+    <div class="grid-2">
+      <div>
+        <div class="card">
+          <h2><span>EPD 實測 6~9 色 L*a*b* 數據輸入</span>
+            <select id="epd-preset" onchange="loadEpdPreset()">
+              <option value="kaleido3">範本：Kaleido 3 (8色 CFA)</option>
+              <option value="spectra6">範本：Spectra 6 (6色 WYRB)</option>
+              <option value="carta">範本：黑白 Carta (2色)</option>
+            </select>
+          </h2>
+          <div class="hint">可直接編輯下方表格（6~9 色），或匯入包含 <b>名稱, L*, a*, b*</b> 的 Excel / CSV / TXT 檔。</div>
+          <div class="row">
+            <input type="file" id="file-epd" accept=".txt,.csv,.xls,.xlsx" onchange="handleEpdUpload(event)">
+            <button class="sec sm" onclick="addEpdRow()">➕ 新增一色</button>
+            <button class="sm" onclick="calcEPD()">🔄 重新計算</button>
+          </div>
+          <table>
+            <thead><tr><th>預覽</th><th>色塊名稱</th><th>L*</th><th>a*</th><th>b*</th><th>反射率 Y%</th><th>操作</th></tr></thead>
+            <tbody id="epd-tbody"></tbody>
+          </table>
+          <div class="row" style="margin-top:10px">
+            <label>參考白點光源：</label>
+            <select id="epd-wp" onchange="calcEPD()">
+              <option value="D65" selected>CIE D65 (標準日光 6504K)</option>
+              <option value="D50">CIE D50 (印刷標準 5003K)</option>
+              <option value="F2">CIE F2 (辦公室冷白螢光燈)</option>
+              <option value="A">CIE A (鎢絲燈 2856K)</option>
+            </select>
+          </div>
+        </div>
+        <div class="card">
+          <h2><span>EPD 2D 色域投影圖</span><button class="ok sm" onclick="exportCanvas('cv-epd-2d','EPD_2D_Gamut.png')">📥 匯出 2D 色座標圖</button></h2>
+          <div class="row">
+            <select id="epd-2d-mode" onchange="calcEPD()">
+              <option value="1976">CIE 1976 (u', v')</option>
+              <option value="1931">CIE 1931 (x, y)</option>
+            </select>
+            <select id="epd-2d-ref" onchange="calcEPD()">
+              <option value="sRGB">對比標準：sRGB</option>
+              <option value="NTSC">對比標準：NTSC</option>
+              <option value="SWOP">對比標準：SWOP 印刷標準</option>
+            </select>
+          </div>
+          <div class="canvas-wrap"><canvas id="cv-epd-2d" width="520" height="450"></canvas></div>
+        </div>
+      </div>
+      <div>
+        <div class="card">
+          <h2><span>EPD 反射率、對比度與 3D 色域體積</span>
+            <div class="row" style="margin:0">
+              <button class="ok sm" onclick="exportCanvas('cv-epd-3d','EPD_3D_ColorVolume.png')">📥 匯出 3D 體積圖</button>
+              <button class="sec sm" onclick="exportEpdCsv()">📄 匯出 CSV 報告</button>
+            </div>
+          </h2>
+          <div class="kpi-grid" id="epd-kpis"></div>
+          <div class="hint">💡 可用滑鼠拖曳或手指滑動旋轉 360° 檢視 3D L*a*b* 多面體結構。</div>
+          <div class="canvas-wrap">
+            <canvas id="cv-epd-3d" width="560" height="470" style="cursor:grab"></canvas>
+            <div class="row" style="margin-top:8px;justify-content:center">
+              <label>水平旋轉：<input type="range" id="rot-y" min="-180" max="180" value="35" oninput="renderEpd3D()"></label>
+              <label>俯仰視角：<input type="range" id="rot-x" min="-85" max="85" value="22" oninput="renderEpd3D()"></label>
+              <label><input type="checkbox" id="show-srgb-vol" checked onchange="renderEpd3D()"> 顯示 sRGB 3D 參考外框</label>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 3: CONVERTER & DELTA E -->
+  <div id="page-2" class="page">
+    <div class="grid-2">
+      <div class="card">
+        <h2>全能色座標雙向轉換器</h2>
+        <div class="row">
+          <label>參考白點：</label>
+          <select id="conv-wp" onchange="convertFromSource()">
+            <option value="D65" selected>D65 (x=0.3127, y=0.3290)</option>
+            <option value="D50">D50 (x=0.3457, y=0.3585)</option>
+            <option value="F2">F2 (x=0.3721, y=0.3751)</option>
+            <option value="A">A (x=0.4476, y=0.4074)</option>
+          </select>
+          <label style="margin-left:6px">輸入基準：</label>
+          <select id="conv-src" onchange="updateConvInputs()">
+            <option value="xyY">CIE 1931 (x, y, Y%)</option>
+            <option value="uvY">CIE 1976 (u', v', Y%)</option>
+            <option value="Lab" selected>CIE L*a*b* (L*, a*, b*)</option>
+            <option value="LCh">CIE L*C*h° (L*, C*, h°)</option>
+            <option value="XYZ">CIE XYZ (X, Y, Z)</option>
+          </select>
+        </div>
+        <div class="row" style="background:#f8fafc;padding:12px;border-radius:8px;border:1px solid #e2e8f0">
+          <div><label id="lbl-c1">L*</label><br><input type="number" id="in-c1" step="0.01" value="65.0" oninput="convertFromSource()"></div>
+          <div><label id="lbl-c2">a*</label><br><input type="number" id="in-c2" step="0.01" value="38.5" oninput="convertFromSource()"></div>
+          <div><label id="lbl-c3">b*</label><br><input type="number" id="in-c3" step="0.01" value="24.2" oninput="convertFromSource()"></div>
+          <div style="margin-left:auto;text-align:center">
+            <label>sRGB 模擬色塊</label><br>
+            <div id="conv-swatch" style="width:64px;height:36px;border-radius:8px;border:1px solid #94a3b8;margin-top:2px"></div>
+          </div>
+        </div>
+        <table>
+          <thead><tr><th>色彩空間系統</th><th>分量 1</th><th>分量 2</th><th>分量 3</th></tr></thead>
+          <tbody id="conv-result-tbody"></tbody>
+        </table>
+      </div>
+      <div class="card">
+        <h2>CIEDE2000 (&Delta;E<sub>00</sub>) 與 CIE76 (&Delta;E*<sub>ab</sub>) 色差計算器</h2>
+        <div class="hint">輸入標準目標色 (Target) 與實測樣本 (Sample) 的 L*a*b*，即時計算色差與分量差異。</div>
+        <div class="row" style="justify-content:space-between;background:#f8fafc;padding:10px;border-radius:8px;margin-bottom:10px">
+          <div><b>標準目標色 (Target)</b><br>
+            L*: <input type="number" id="de-l1" value="50.00" step="0.1" style="width:66px" oninput="calcDeltaE()">
+            a*: <input type="number" id="de-a1" value="25.00" step="0.1" style="width:66px" oninput="calcDeltaE()">
+            b*: <input type="number" id="de-b1" value="15.00" step="0.1" style="width:66px" oninput="calcDeltaE()">
+          </div>
+          <div id="de-sw1" style="width:44px;height:44px;border-radius:8px;border:1px solid #94a3b8"></div>
+        </div>
+        <div class="row" style="justify-content:space-between;background:#f8fafc;padding:10px;border-radius:8px;margin-bottom:12px">
+          <div><b>實測樣本色 (Sample)</b><br>
+            L*: <input type="number" id="de-l2" value="51.20" step="0.1" style="width:66px" oninput="calcDeltaE()">
+            a*: <input type="number" id="de-a2" value="23.40" step="0.1" style="width:66px" oninput="calcDeltaE()">
+            b*: <input type="number" id="de-b2" value="17.10" step="0.1" style="width:66px" oninput="calcDeltaE()">
+          </div>
+          <div id="de-sw2" style="width:44px;height:44px;border-radius:8px;border:1px solid #94a3b8"></div>
+        </div>
+        <div class="kpi-grid" id="de-kpis"></div>
+        <div id="de-judge" style="padding:10px;border-radius:8px;font-size:13px;font-weight:600;background:#f1f5f9"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const WL=Array.from({length:81},(_,i)=>380+i*5);
+const CIE_X=[0.0014,0.0022,0.0042,0.0076,0.0143,0.0232,0.0435,0.0776,0.1344,0.2148,0.2839,0.3285,0.3483,0.3481,0.3362,0.3187,0.2908,0.2511,0.1954,0.1421,0.0956,0.0580,0.0320,0.0147,0.0049,0.0024,0.0093,0.0291,0.0633,0.1096,0.1655,0.2257,0.2904,0.3597,0.4334,0.5121,0.5945,0.6784,0.7621,0.8425,0.9163,0.9786,1.0263,1.0567,1.0622,1.0456,1.0026,0.9384,0.8544,0.7514,0.6424,0.5419,0.4479,0.3608,0.2835,0.2187,0.1649,0.1212,0.0874,0.0636,0.0468,0.0329,0.0227,0.0158,0.0114,0.0081,0.0058,0.0041,0.0029,0.0020,0.0014,0.0010,0.0007,0.0005,0.0003,0.0002,0.0002,0.0001,0.0001,0.0001,0.0000];
+const CIE_Y=[0.0000,0.0001,0.0001,0.0002,0.0004,0.0006,0.0012,0.0022,0.0040,0.0073,0.0116,0.0168,0.0230,0.0298,0.0380,0.0480,0.0600,0.0739,0.0910,0.1126,0.1390,0.1693,0.2080,0.2586,0.3230,0.4073,0.5030,0.6082,0.7100,0.7932,0.8620,0.9149,0.9540,0.9803,0.9950,1.0000,0.9950,0.9786,0.9520,0.9154,0.8700,0.8163,0.7570,0.6949,0.6310,0.5668,0.5030,0.4412,0.3810,0.3210,0.2650,0.2170,0.1750,0.1382,0.1070,0.0816,0.0610,0.0446,0.0320,0.0232,0.0170,0.0119,0.0082,0.0057,0.0041,0.0029,0.0021,0.0015,0.0010,0.0007,0.0005,0.0004,0.0002,0.0002,0.0001,0.0001,0.0001,0.0000,0.0000,0.0000,0.0000];
+const CIE_Z=[0.0065,0.0105,0.0201,0.0362,0.0679,0.1102,0.2074,0.3713,0.6456,1.0391,1.3856,1.6230,1.7471,1.7826,1.7721,1.7441,1.6692,1.5281,1.2876,1.0419,0.8130,0.6162,0.4652,0.3533,0.2720,0.2123,0.1582,0.1117,0.0782,0.0573,0.0422,0.0298,0.0203,0.0134,0.0087,0.0057,0.0039,0.0027,0.0021,0.0018,0.0017,0.0014,0.0011,0.0010,0.0008,0.0006,0.0003,0.0002,0.0002,0.0001,0.0001,0.0001,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000];
+const LOCUS_XY=[];for(let i=0;i<=64;i+=2){const s=CIE_X[i]+CIE_Y[i]+CIE_Z[i];if(s>0)LOCUS_XY.push([CIE_X[i]/s,CIE_Y[i]/s,WL[i]])}
+const WHITE_POINTS={D65:{x:0.31271,y:0.32902},D50:{x:0.34567,y:0.35850},F2:{x:0.37208,y:0.37529},A:{x:0.44757,y:0.40745}};
+const GAMUT_STDS={'NTSC':{R:[0.67,0.33],G:[0.21,0.71],B:[0.14,0.08]},'sRGB':{R:[0.64,0.33],G:[0.30,0.60],B:[0.15,0.06]},'DCI-P3':{R:[0.68,0.32],G:[0.265,0.69],B:[0.15,0.06]},'AdobeRGB':{R:[0.64,0.33],G:[0.21,0.71],B:[0.15,0.06]},'BT2020':{R:[0.708,0.292],G:[0.170,0.797],B:[0.131,0.046]},'SWOP':{R:[0.62,0.33],G:[0.28,0.60],B:[0.15,0.07]}};
+const gauss=(x,mu,sig,amp=1)=>amp*Math.exp(-0.5*Math.pow((x-mu)/sig,2));
+function getBuiltinBL(t){return WL.map(w=>t==='ksf'?gauss(w,448,9,1)+gauss(w,532,22,.48)+gauss(w,613,3.5,.35)+gauss(w,631,3.2,.88)+gauss(w,648,3.5,.42):t==='qd'?gauss(w,446,8.5,1)+gauss(w,528,11,.72)+gauss(w,632,11,.78):t==='oled'?gauss(w,455,10,.95)+gauss(w,525,13,.85)+gauss(w,625,14,.90):gauss(w,450,10,1)+gauss(w,555,48,.62))}
+function getBuiltinCF(t){return t==='high'?{r:WL.map(w=>(w>=585?.92/(1+Math.exp(-(w-598)/4.5)):.004)+gauss(w,410,15,.01)),g:WL.map(w=>gauss(w,532,26,.86)+.005),b:WL.map(w=>gauss(w,452,24,.88)+(w>680?.04:.004))}:{r:WL.map(w=>w>=570?.94/(1+Math.exp(-(w-585)/7)):.015),g:WL.map(w=>gauss(w,535,36,.90)+.012),b:WL.map(w=>gauss(w,455,32,.91)+(w>660?.08:.01))}}
+let lcdSpectra={bl:getBuiltinBL('ksf'),r:getBuiltinCF('high').r,g:getBuiltinCF('high').g,b:getBuiltinCF('high').b};
+const xyToUv=(x,y)=>{const d=-2*x+12*y+3;return d===0?[0,0]:[(4*x)/d,(9*y)/d]};
+const uvToXy=(u,v)=>{const d=6*u-16*v+12;return d===0?[0,0]:[(9*u)/d,(4*v)/d]};
+const wpToXYZ=wp=>{const w=WHITE_POINTS[wp]||WHITE_POINTS.D65;return[(w.x/w.y)*100,100,((1-w.x-w.y)/w.y)*100]};
+function xyzToLab(X,Y,Z,wp='D65'){const[Xn,Yn,Zn]=wpToXYZ(wp);const f=t=>t>.008856?Math.cbrt(t):7.787*t+16/116;const fx=f(X/Xn),fy=f(Y/Yn),fz=f(Z/Zn);return[116*fy-16,500*(fx-fy),200*(fy-fz)]}
+function labToXyz(L,a,b,wp='D65'){const[Xn,Yn,Zn]=wpToXYZ(wp);const fy=(L+16)/116,fx=a/500+fy,fz=fy-b/200;const inv=t=>Math.pow(t,3)>.008856?Math.pow(t,3):(t-16/116)/7.787;return[Xn*inv(fx),Yn*inv(fy),Zn*inv(fz)]}
+function xyzToSrgbHex(X,Y,Z){const x=X/100,y=Y/100,z=Z/100;let r=3.2406*x-1.5372*y-.4986*z,g=-.9689*x+1.8758*y+.0415*z,b=.0557*x-.2040*y+1.0570*z;const gm=c=>{c=Math.max(0,Math.min(1,c));return c<=.0031308?12.92*c:1.055*Math.pow(c,1/2.4)-.055};return`rgb(${Math.round(gm(r)*255)},${Math.round(gm(g)*255)},${Math.round(gm(b)*255)})`}
+const labToSrgbHex=(L,a,b,wp='D65')=>xyzToSrgbHex(...labToXyz(L,a,b,wp));
+function xyToCctDuv(x,y){const n=(x-.3320)/(.1858-y),cct=449*Math.pow(n,3)+3525*Math.pow(n,2)+6823.3*n+5520.33;const[u,v76]=xyToUv(x,y),v=v76*(2/3),T=Math.max(1000,Math.min(25000,cct));const u0=(.860117757+1.54118254e-4*T+1.28641212e-7*T*T)/(1+8.42420235e-4*T+7.08145163e-7*T*T),v0=(.317398726+4.22806245e-5*T+4.20481691e-8*T*T)/(1-2.89741816e-5*T+1.61456053e-7*T*T);return{cct:Math.round(cct),duv:Math.hypot(u-u0,v-v0)*(v>v0?1:-1)}}
+function clipPolygon(sub,clip){let out=sub;for(let i=0;i<clip.length;i++){const cp1=clip[i],cp2=clip[(i+1)%clip.length],inp=out;out=[];if(!inp.length)break;let s=inp[inp.length-1];for(let j=0;j<inp.length;j++){const e=inp[j],ins=p=>(cp2[0]-cp1[0])*(p[1]-cp1[1])-(cp2[1]-cp1[1])*(p[0]-cp1[0])>=0;const inter=()=>{const dc=[cp1[0]-cp2[0],cp1[1]-cp2[1]],dp=[s[0]-e[0],s[1]-e[1]],n1=cp1[0]*cp2[1]-cp1[1]*cp2[0],n2=s[0]*e[1]-s[1]*e[0],n3=1/(dc[0]*dp[1]-dc[1]*dp[0]);return[(n1*dp[0]-n2*dc[0])*n3,(n1*dp[1]-n2*dc[1])*n3]};if(ins(e)){if(!ins(s))out.push(inter());out.push(e)}else if(ins(s))out.push(inter());s=e}}return out}
+const polyArea=pts=>{let a=0;for(let i=0;i<pts.length;i++){const j=(i+1)%pts.length;a+=pts[i][0]*pts[j][1]-pts[j][0]*pts[i][1]}return Math.abs(a)*.5};
+const ensureCCW=t=>((t[1][0]-t[0][0])*(t[2][1]-t[0][1])-(t[1][1]-t[0][1])*(t[2][0]-t[0][0]))<0?[t[0],t[2],t[1]]:t;
+
+function resampleSpectrum(rawWls,rawVals){const pairs=rawWls.map((w,i)=>({w,v:rawVals[i]})).filter(p=>Number.isFinite(p.w)&&Number.isFinite(p.v)).sort((a,b)=>a.w-b.w);if(pairs.length<2)return null;const maxV=Math.max(...pairs.map(p=>p.v)),scale=maxV>1.5&&maxV<=105?.01:1;return WL.map(tw=>{if(tw<=pairs[0].w)return Math.max(0,pairs[0].v*scale);if(tw>=pairs[pairs.length-1].w)return Math.max(0,pairs[pairs.length-1].v*scale);for(let i=0;i<pairs.length-1;i++)if(tw>=pairs[i].w&&tw<=pairs[i+1].w){const t=(tw-pairs[i].w)/(pairs[i+1].w-pairs[i].w||1);return Math.max(0,(pairs[i].v+t*(pairs[i+1].v-pairs[i].v))*scale)}return 0})}
+async function parseFileRows(file){const ext=file.name.split('.').pop().toLowerCase();if(ext==='xls'||ext==='xlsx'){const buf=await file.arrayBuffer(),wb=XLSX.read(buf,{type:'array'});return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1})}const text=await file.text();return text.split(/\r?\n/).map(l=>l.trim().split(/[\t,; ]+/).map(v=>{const n=Number(v);return Number.isNaN(n)?v:n}))}
+async function handleSpectrumUpload(e,ch){const file=e.target.files[0];if(!file)return;const rows=await parseFileRows(file),wls=[],vals=[];for(const r of rows)if(r.length>=2&&typeof r[0]==='number'&&typeof r[1]==='number'&&r[0]>=300&&r[0]<=900){wls.push(r[0]);vals.push(r[1])}const res=resampleSpectrum(wls,vals);if(!res)return alert('無法解析光譜數據！');if(ch==='bl'){const mx=Math.max(...res)||1;lcdSpectra.bl=res.map(v=>v/mx);document.getElementById('lcd-bl-preset').value='custom';document.getElementById('bl-status').textContent=`已載入 ${file.name}`}else{lcdSpectra[ch]=res;document.getElementById('lcd-cf-preset').value='custom';document.getElementById('cf-status').textContent=`已更新 ${ch.toUpperCase()} (${file.name})`}calcLCD()}
+async function handleCfMultiUpload(e){const file=e.target.files[0];if(!file)return;const rows=await parseFileRows(file),wls=[],rs=[],gs=[],bs=[];for(const r of rows)if(r.length>=4&&typeof r[0]==='number'&&r[0]>=300&&r[0]<=900){wls.push(r[0]);rs.push(+r[1]);gs.push(+r[2]);bs.push(+r[3])}const rr=resampleSpectrum(wls,rs),gg=resampleSpectrum(wls,gs),bb=resampleSpectrum(wls,bs);if(!rr||!gg||!bb)return alert('需包含 4 欄：[波長, R, G, B]');lcdSpectra.r=rr;lcdSpectra.g=gg;lcdSpectra.b=bb;document.getElementById('lcd-cf-preset').value='custom';document.getElementById('cf-status').textContent=`已匯入 RGB (${file.name})`;calcLCD()}
+function onLcdPresetChange(){const blP=document.getElementById('lcd-bl-preset').value,cfP=document.getElementById('lcd-cf-preset').value;if(blP!=='custom'){lcdSpectra.bl=getBuiltinBL(blP);document.getElementById('bl-status').textContent=''}if(cfP!=='custom'){const cf=getBuiltinCF(cfP);lcdSpectra.r=cf.r;lcdSpectra.g=cf.g;lcdSpectra.b=cf.b;document.getElementById('cf-status').textContent=''}calcLCD()}
+function integrateXYZ(spd){let X=0,Y=0,Z=0;for(let i=0;i<WL.length;i++){X+=spd[i]*CIE_X[i];Y+=spd[i]*CIE_Y[i];Z+=spd[i]*CIE_Z[i]}const s=X+Y+Z||1,x=X/s,y=Y/s,[u,v]=xyToUv(x,y);return{X,Y,Z,x,y,u,v}}
+
+function calcLCD(){
+  const thick=parseFloat(document.getElementById('cf-thick').value)||1;
+  document.getElementById('cf-thick-val').textContent=thick.toFixed(2)+'x';
+  const cfR=lcdSpectra.r.map(t=>Math.pow(Math.max(1e-5,t),thick)),cfG=lcdSpectra.g.map(t=>Math.pow(Math.max(1e-5,t),thick)),cfB=lcdSpectra.b.map(t=>Math.pow(Math.max(1e-5,t),thick));
+  const spdBL=lcdSpectra.bl,spdR=spdBL.map((b,i)=>b*cfR[i]),spdG=spdBL.map((b,i)=>b*cfG[i]),spdB=spdBL.map((b,i)=>b*cfB[i]),spdW=spdBL.map((_,i)=>(spdR[i]+spdG[i]+spdB[i])/3);
+  const blRes=integrateXYZ(spdBL),rRes=integrateXYZ(spdR),gRes=integrateXYZ(spdG),bRes=integrateXYZ(spdB),wRes=integrateXYZ(spdW);
+  const transW=(wRes.Y/(blRes.Y||1))*100,transR=(rRes.Y/(blRes.Y||1))*100/3,transG=(gRes.Y/(blRes.Y||1))*100/3,transB=(bRes.Y/(blRes.Y||1))*100/3;
+  const diagType=document.getElementById('lcd-diagram-type').value,refName=document.getElementById('lcd-ref-std').value,refStd=GAMUT_STDS[refName];
+  const simTri=ensureCCW(diagType==='1931'?[[rRes.x,rRes.y],[gRes.x,gRes.y],[bRes.x,bRes.y]]:[xyToUv(rRes.x,rRes.y),xyToUv(gRes.x,gRes.y),xyToUv(bRes.x,bRes.y)]);
+  const refTri=ensureCCW(diagType==='1931'?[refStd.R,refStd.G,refStd.B]:[xyToUv(...refStd.R),xyToUv(...refStd.G),xyToUv(...refStd.B)]);
+  const ntscTri=ensureCCW(diagType==='1931'?[GAMUT_STDS.NTSC.R,GAMUT_STDS.NTSC.G,GAMUT_STDS.NTSC.B]:[xyToUv(...GAMUT_STDS.NTSC.R),xyToUv(...GAMUT_STDS.NTSC.G),xyToUv(...GAMUT_STDS.NTSC.B)]);
+  const simArea=polyArea(simTri),refArea=polyArea(refTri),ntscArea=polyArea(ntscTri),interArea=polyArea(clipPolygon(simTri,refTri));
+  const areaRatioRef=(simArea/refArea)*100,coverageRef=(interArea/refArea)*100,ntscRatio=(simArea/ntscArea)*100,{cct,duv}=xyToCctDuv(wRes.x,wRes.y);
+  document.getElementById('lcd-kpis').innerHTML=`<div class="kpi"><div class="lbl">NTSC 面積比 (${diagType})</div><div class="val" style="color:#2563eb">${ntscRatio.toFixed(1)}%</div><div class="sub">Area Ratio</div></div><div class="kpi"><div class="lbl">${refName} 覆蓋率</div><div class="val" style="color:#10b981">${coverageRef.toFixed(1)}%</div><div class="sub">面積比 ${areaRatioRef.toFixed(1)}%</div></div><div class="kpi"><div class="lbl">白畫面穿透率</div><div class="val">${transW.toFixed(2)}%</div><div class="sub">相對背光亮度 Y</div></div><div class="kpi"><div class="lbl">白點色溫 (CCT)</div><div class="val">${cct} K</div><div class="sub">Duv ${duv>=0?'+':''}${duv.toFixed(4)}</div></div>`;
+  document.getElementById('lcd-table-body').innerHTML=[{name:'🔴 Red (紅)',d:rRes,y:transR},{name:'🟢 Green (綠)',d:gRes,y:transG},{name:'🔵 Blue (藍)',d:bRes,y:transB},{name:'⚪ White (白)',d:wRes,y:transW},{name:'💡 Backlight',d:blRes,y:100}].map(r=>`<tr><td style="text-align:left;font-weight:600">${r.name}</td><td>${r.d.x.toFixed(4)}</td><td>${r.d.y.toFixed(4)}</td><td>${r.d.u.toFixed(4)}</td><td>${r.d.v.toFixed(4)}</td><td>${r.y.toFixed(2)}%</td></tr>`).join('');
+  drawSpectrumChart(spdBL,cfR,cfG,cfB);
+  drawChromaticityChart('cv-lcd-gamut',diagType,simTri,refTri,refName,[wRes.x,wRes.y],`LCD 色域模擬 (${diagType}) - NTSC ${ntscRatio.toFixed(1)}% / ${refName} Cov ${coverageRef.toFixed(1)}%`);
+}
+
+function drawSpectrumChart(bl,r,g,b){const cv=document.getElementById('cv-spectrum'),ctx=cv.getContext('2d'),W=cv.width,H=cv.height;ctx.clearRect(0,0,W,H);ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);const pad={l:42,r:16,t:18,b:28},pw=W-pad.l-pad.r,ph=H-pad.t-pad.b;ctx.strokeStyle='#e2e8f0';ctx.lineWidth=1;for(let i=0;i<=4;i++){const y=pad.t+(ph*i)/4;ctx.beginPath();ctx.moveTo(pad.l,y);ctx.lineTo(W-pad.r,y);ctx.stroke();ctx.fillStyle='#64748b';ctx.font='11px sans-serif';ctx.fillText(((4-i)*25)+'%',6,y+4)}for(let w=400;w<=750;w+=50){const x=pad.l+((w-380)/400)*pw;ctx.beginPath();ctx.moveTo(x,pad.t);ctx.lineTo(x,H-pad.b);ctx.stroke();ctx.fillStyle='#64748b';ctx.fillText(w+'nm',x-16,H-10)}const plot=(arr,col,fill)=>{ctx.beginPath();arr.forEach((v,i)=>{const x=pad.l+(i/(arr.length-1))*pw,y=pad.t+ph-Math.min(1,v)*ph;i===0?ctx.moveTo(x,y):ctx.lineTo(x,y)});ctx.strokeStyle=col;ctx.lineWidth=2;ctx.stroke();if(fill){ctx.lineTo(pad.l+pw,pad.t+ph);ctx.lineTo(pad.l,pad.t+ph);ctx.closePath();ctx.fillStyle=fill;ctx.fill()}};plot(bl,'#64748b','rgba(100,116,139,.12)');plot(b,'#3b82f6');plot(g,'#10b981');plot(r,'#ef4444')}
+
+function drawChromaticityChart(cid,mode,simPoly,refTri,refName,wpXy,title){const cv=document.getElementById(cid),ctx=cv.getContext('2d'),W=cv.width,H=cv.height;ctx.clearRect(0,0,W,H);ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);const pad={l:52,r:24,t:38,b:44},pw=W-pad.l-pad.r,ph=H-pad.t-pad.b,maxX=mode==='1931'?.8:.65,maxY=mode==='1931'?.9:.65;const toPx=([cx,cy])=>[pad.l+(cx/maxX)*pw,pad.t+ph-(cy/maxY)*ph];ctx.fillStyle='#0f172a';ctx.font='bold 13px sans-serif';ctx.fillText(title,pad.l,22);ctx.strokeStyle='#e2e8f0';ctx.lineWidth=1;ctx.font='11px sans-serif';ctx.fillStyle='#64748b';for(let v=0;v<=maxX+.001;v+=.1){const[px]=toPx([v,0]);ctx.beginPath();ctx.moveTo(px,pad.t);ctx.lineTo(px,pad.t+ph);ctx.stroke();ctx.fillText(v.toFixed(1),px-8,pad.t+ph+16)}for(let v=0;v<=maxY+.001;v+=.1){const[,py]=toPx([0,v]);ctx.beginPath();ctx.moveTo(pad.l,py);ctx.lineTo(pad.l+pw,py);ctx.stroke();ctx.fillText(v.toFixed(1),22,py+4)}ctx.fillStyle='#334155';ctx.font='bold 12px sans-serif';ctx.fillText(mode==='1931'?'CIE x':"CIE u'",pad.l+pw/2-15,H-10);ctx.fillText(mode==='1931'?'CIE y':"CIE v'",8,pad.t+ph/2);const locusPts=LOCUS_XY.map(([x,y])=>mode==='1931'?[x,y]:xyToUv(x,y));ctx.save();ctx.beginPath();locusPts.forEach((pt,idx)=>{const[px,py]=toPx(pt);idx===0?ctx.moveTo(px,py):ctx.lineTo(px,py)});ctx.closePath();const grad=ctx.createLinearGradient(pad.l,pad.t+ph,pad.l+pw,pad.t);grad.addColorStop(0,'rgba(59,130,246,.18)');grad.addColorStop(.5,'rgba(34,197,94,.18)');grad.addColorStop(1,'rgba(239,68,68,.18)');ctx.fillStyle=grad;ctx.fill();ctx.strokeStyle='#94a3b8';ctx.lineWidth=1.8;ctx.stroke();ctx.restore();ctx.save();ctx.beginPath();refTri.forEach((pt,idx)=>{const[px,py]=toPx(pt);idx===0?ctx.moveTo(px,py):ctx.lineTo(px,py)});ctx.closePath();ctx.setLineDash([6,4]);ctx.strokeStyle='#475569';ctx.lineWidth=1.8;ctx.stroke();ctx.restore();ctx.save();ctx.beginPath();simPoly.forEach((pt,idx)=>{const[px,py]=toPx(pt);idx===0?ctx.moveTo(px,py):ctx.lineTo(px,py)});ctx.closePath();ctx.fillStyle='rgba(37,99,235,.16)';ctx.fill();ctx.strokeStyle='#2563eb';ctx.lineWidth=2.5;ctx.stroke();ctx.restore();simPoly.forEach(pt=>{const[px,py]=toPx(pt);ctx.beginPath();ctx.arc(px,py,4.5,0,Math.PI*2);ctx.fillStyle='#2563eb';ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=1.5;ctx.stroke()});if(wpXy){const wPt=mode==='1931'?wpXy:xyToUv(wpXy[0],wpXy[1]),[wx,wy]=toPx(wPt);ctx.beginPath();ctx.arc(wx,wy,5,0,Math.PI*2);ctx.fillStyle='#f59e0b';ctx.fill();ctx.strokeStyle='#0f172a';ctx.lineWidth=1.5;ctx.stroke();ctx.fillStyle='#0f172a';ctx.font='bold 11px sans-serif';ctx.fillText('W',wx+7,wy+4)}const lx=pad.l+pw-135,ly=pad.t+16;ctx.fillStyle='rgba(255,255,255,.9)';ctx.fillRect(lx-6,ly-12,136,44);ctx.strokeStyle='#cbd5e1';ctx.strokeRect(lx-6,ly-12,136,44);ctx.strokeStyle='#2563eb';ctx.lineWidth=2.5;ctx.beginPath();ctx.moveTo(lx,ly);ctx.lineTo(lx+20,ly);ctx.stroke();ctx.fillStyle='#0f172a';ctx.font='11px sans-serif';ctx.fillText('實測 / 模擬色域',lx+26,ly+4);ctx.save();ctx.setLineDash([5,3]);ctx.strokeStyle='#475569';ctx.lineWidth=1.8;ctx.beginPath();ctx.moveTo(lx,ly+20);ctx.lineTo(lx+20,ly+20);ctx.stroke();ctx.restore();ctx.fillText(refName+' 標準',lx+26,ly+24)}
+
+const EPD_PRESETS={kaleido3:[{name:'White (白)',L:68.5,a:-1.2,b:2.1},{name:'Black (黑)',L:22.8,a:.4,b:-1.1},{name:'Red (紅)',L:38.2,a:31.5,b:18.4},{name:'Green (綠)',L:46.5,a:-24.8,b:19.2},{name:'Blue (藍)',L:31.0,a:8.5,b:-28.6},{name:'Cyan (青)',L:52.4,a:-18.2,b:-14.5},{name:'Magenta(洋紅)',L:41.2,a:29.8,b:-12.4},{name:'Yellow (黃)',L:61.8,a:-3.5,b:36.2}],spectra6:[{name:'White (白)',L:73.2,a:-.8,b:1.8},{name:'Black (黑)',L:18.5,a:.3,b:-.9},{name:'Red (紅)',L:36.8,a:46.2,b:28.5},{name:'Yellow (黃)',L:66.4,a:-2.1,b:54.8},{name:'Blue (藍)',L:28.4,a:12.4,b:-41.2},{name:'Green (綠)',L:43.5,a:-34.6,b:24.5}],carta:[{name:'White (白)',L:74.5,a:-.6,b:1.5},{name:'Black (黑)',L:17.8,a:.2,b:-.6}]};
+let epdColors=JSON.parse(JSON.stringify(EPD_PRESETS.kaleido3)),epdHullData={faces:[],pts:[],volume:0};
+function loadEpdPreset(){epdColors=JSON.parse(JSON.stringify(EPD_PRESETS[document.getElementById('epd-preset').value]));renderEpdTable();calcEPD()}
+function addEpdRow(){if(epdColors.length>=12)return alert('最多支援 12 個色塊');epdColors.push({name:`Color ${epdColors.length+1}`,L:50,a:0,b:0});renderEpdTable();calcEPD()}
+function removeEpdRow(i){if(epdColors.length<=2)return;epdColors.splice(i,1);renderEpdTable();calcEPD()}
+function renderEpdTable(){const wp=document.getElementById('epd-wp').value;document.getElementById('epd-tbody').innerHTML=epdColors.map((c,i)=>{const[,Y]=labToXyz(c.L,c.a,c.b,wp),hex=labToSrgbHex(c.L,c.a,c.b,wp);return`<tr><td><span class="swatch" style="background:${hex}"></span></td><td><input class="nm-in" type="text" value="${c.name}" onchange="epdColors[${i}].name=this.value"></td><td><input type="number" step="0.1" value="${c.L}" oninput="epdColors[${i}].L=+this.value;calcEPD()"></td><td><input type="number" step="0.1" value="${c.a}" oninput="epdColors[${i}].a=+this.value;calcEPD()"></td><td><input type="number" step="0.1" value="${c.b}" oninput="epdColors[${i}].b=+this.value;calcEPD()"></td><td><b>${Y.toFixed(2)}%</b></td><td><button class="sec sm" onclick="removeEpdRow(${i})">✕</button></td></tr>`}).join('')}
+async function handleEpdUpload(e){const file=e.target.files[0];if(!file)return;const rows=await parseFileRows(file),parsed=[];for(const r of rows){if(r.length>=4&&typeof r[1]==='number'&&typeof r[2]==='number'&&typeof r[3]==='number')parsed.push({name:String(r[0]),L:r[1],a:r[2],b:r[3]});else if(r.length>=3&&typeof r[0]==='number'&&typeof r[1]==='number'&&typeof r[2]==='number')parsed.push({name:`Color ${parsed.length+1}`,L:r[0],a:r[1],b:r[2]})}if(parsed.length<2)return alert('需包含 [名稱, L*, a*, b*]');epdColors=parsed;renderEpdTable();calcEPD()}
+
+function computeConvexHull3D(pts){const n=pts.length;if(n<4)return{faces:[],volume:0};const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],cross=(u,v)=>[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]],dot=(u,v)=>u[0]*v[0]+u[1]*v[1]+u[2]*v[2];const center=[pts.reduce((s,p)=>s+p[0],0)/n,pts.reduce((s,p)=>s+p[1],0)/n,pts.reduce((s,p)=>s+p[2],0)/n];const faces=[],EPS=1e-6;for(let i=0;i<n;i++)for(let j=i+1;j<n;j++)for(let k=j+1;k<n;k++){let norm=cross(sub(pts[j],pts[i]),sub(pts[k],pts[i]));const len=Math.hypot(...norm);if(len<EPS)continue;norm=norm.map(v=>v/len);let pos=0,neg=0;for(let m=0;m<n;m++){if(m===i||m===j||m===k)continue;const d=dot(norm,sub(pts[m],pts[i]));if(d>EPS)pos++;else if(d<-EPS)neg++}if(pos===0||neg===0){let tri=[i,j,k];if(dot(norm,sub(center,pts[i]))>0){tri=[i,k,j];norm=norm.map(v=>-v)}faces.push({tri,norm})}}let totalVol=0;const uniqueFaces=[],seen=new Set();for(const f of faces){const key=[...f.tri].sort((a,b)=>a-b).join('-');if(seen.has(key))continue;seen.add(key);uniqueFaces.push(f);totalVol+=Math.abs(dot(sub(pts[f.tri[0]],center),cross(sub(pts[f.tri[1]],center),sub(pts[f.tri[2]],center))))/6}return{faces:uniqueFaces,volume:totalVol}}
+const getSrgb3DPoints=()=>[[0,0,0],[1,0,0],[0,1,0],[0,0,1],[1,1,0],[1,0,1],[0,1,1],[1,1,1]].map(([r,g,b])=>xyzToLab((.4124*r+.3576*g+.1805*b)*100,(.2126*r+.7152*g+.0722*b)*100,(.0193*r+.1192*g+.9505*b)*100,'D65'));
+
+function calcEPD(){const wp=document.getElementById('epd-wp').value,trs=document.getElementById('epd-tbody').querySelectorAll('tr');let maxY=-1,minY=999;const xyPts=[];epdColors.forEach((c,idx)=>{const[X,Y,Z]=labToXyz(c.L,c.a,c.b,wp);if(Y>maxY)maxY=Y;if(Y<minY)minY=Y;const s=X+Y+Z||1;xyPts.push([X/s,Y/s]);if(trs[idx]){trs[idx].children[0].firstChild.style.background=xyzToSrgbHex(X,Y,Z);trs[idx].children[5].innerHTML=`<b>${Y.toFixed(2)}%</b>`}});const cr=minY>0?maxY/minY:0,hull=computeConvexHull3D(epdColors.map(c=>[c.L,c.a,c.b]));epdHullData={faces:hull.faces,pts:epdColors,volume:hull.volume};const srgbHull=computeConvexHull3D(getSrgb3DPoints()),volRatio=(hull.volume/(srgbHull.volume||1))*100;document.getElementById('epd-kpis').innerHTML=`<div class="kpi"><div class="lbl">白態反射率 (Y<sub>White</sub>)</div><div class="val" style="color:#0284c7">${maxY.toFixed(2)}%</div><div class="sub">L* max = ${Math.max(...epdColors.map(c=>c.L)).toFixed(1)}</div></div><div class="kpi"><div class="lbl">黑態反射率 (Y<sub>Black</sub>)</div><div class="val">${minY.toFixed(2)}%</div><div class="sub">L* min = ${Math.min(...epdColors.map(c=>c.L)).toFixed(1)}</div></div><div class="kpi"><div class="lbl">反射對比度 (CR)</div><div class="val" style="color:#10b981">${cr.toFixed(2)} : 1</div><div class="sub">Y<sub>W</sub> / Y<sub>K</sub></div></div><div class="kpi"><div class="lbl">3D 色域體積 (Lab)</div><div class="val" style="color:#7c3aed">${Math.round(hull.volume).toLocaleString()}</div><div class="sub">約 sRGB 體積的 ${volRatio.toFixed(1)}%</div></div>`;const mode2d=document.getElementById('epd-2d-mode').value,refName=document.getElementById('epd-2d-ref').value,pts2d=xyPts.map(([x,y])=>mode2d==='1931'?[x,y]:xyToUv(x,y)),hull2d=convexHull2D(pts2d),refStd=GAMUT_STDS[refName],refTri=ensureCCW(mode2d==='1931'?[refStd.R,refStd.G,refStd.B]:[xyToUv(...refStd.R),xyToUv(...refStd.G),xyToUv(...refStd.B)]),wIdx=epdColors.reduce((b,c,i)=>c.L>epdColors[b].L?i:b,0);drawChromaticityChart('cv-epd-2d',mode2d,hull2d,refTri,refName,xyPts[wIdx],`EPD 2D 色域投影 (${mode2d}) - Volume ${Math.round(hull.volume).toLocaleString()}`);renderEpd3D()}
+function convexHull2D(points){const pts=points.slice().sort((a,b)=>a[0]===b[0]?a[1]-b[1]:a[0]-b[0]);if(pts.length<=2)return pts;const cross=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]),lower=[];for(const p of pts){while(lower.length>=2&&cross(lower[lower.length-2],lower[lower.length-1],p)<=0)lower.pop();lower.push(p)}const upper=[];for(let i=pts.length-1;i>=0;i--){const p=pts[i];while(upper.length>=2&&cross(upper[upper.length-2],upper[upper.length-1],p)<=0)upper.pop();upper.push(p)}upper.pop();lower.pop();return lower.concat(upper)}
+
+function renderEpd3D(){const cv=document.getElementById('cv-epd-3d'),ctx=cv.getContext('2d'),W=cv.width,H=cv.height;ctx.clearRect(0,0,W,H);ctx.fillStyle='#0f172a';ctx.fillRect(0,0,W,H);const ry=(parseFloat(document.getElementById('rot-y').value)||35)*Math.PI/180,rx=(parseFloat(document.getElementById('rot-x').value)||22)*Math.PI/180;const proj=([L,a,b])=>{const x0=a,y0=L-50,z0=b,x1=x0*Math.cos(ry)-z0*Math.sin(ry),z1=x0*Math.sin(ry)+z0*Math.cos(ry),y2=y0*Math.cos(rx)-z1*Math.sin(rx),z2=y0*Math.sin(rx)+z1*Math.cos(rx);return[W/2+x1*2.35,H/2-y2*2.35+10,z2]};[{p1:[0,0,0],p2:[100,0,0],col:'#94a3b8',lbl:'L*=100'},{p1:[50,-90,0],p2:[50,90,0],col:'#f87171',lbl:'+a* (紅)'},{p1:[50,0,-90],p2:[50,0,90],col:'#facc15',lbl:'+b* (黃)'}].forEach(ax=>{const[x1,y1]=proj(ax.p1),[x2,y2]=proj(ax.p2);ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.strokeStyle=ax.col;ctx.lineWidth=1.2;ctx.setLineDash([4,4]);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle=ax.col;ctx.font='11px sans-serif';ctx.fillText(ax.lbl,x2+4,y2)});if(document.getElementById('show-srgb-vol').checked){const sPts=getSrgb3DPoints(),sHull=computeConvexHull3D(sPts);ctx.strokeStyle='rgba(148,163,184,.25)';ctx.lineWidth=1;sHull.faces.forEach(f=>{const p0=proj(sPts[f.tri[0]]),p1=proj(sPts[f.tri[1]]),p2=proj(sPts[f.tri[2]]);ctx.beginPath();ctx.moveTo(p0[0],p0[1]);ctx.lineTo(p1[0],p1[1]);ctx.lineTo(p2[0],p2[1]);ctx.closePath();ctx.stroke()})}const wp=document.getElementById('epd-wp').value,pts=epdHullData.pts,projPts=pts.map(c=>proj([c.L,c.a,c.b]));epdHullData.faces.map(f=>({...f,zAvg:(projPts[f.tri[0]][2]+projPts[f.tri[1]][2]+projPts[f.tri[2]][2])/3})).sort((a,b)=>a.zAvg-b.zAvg).forEach(f=>{const p0=projPts[f.tri[0]],p1=projPts[f.tri[1]],p2=projPts[f.tri[2]],c0=pts[f.tri[0]],c1=pts[f.tri[1]],c2=pts[f.tri[2]];ctx.beginPath();ctx.moveTo(p0[0],p0[1]);ctx.lineTo(p1[0],p1[1]);ctx.lineTo(p2[0],p2[1]);ctx.closePath();ctx.fillStyle=labToSrgbHex((c0.L+c1.L+c2.L)/3,(c0.a+c1.a+c2.a)/3,(c0.b+c1.b+c2.b)/3,wp).replace('rgb(','rgba(').replace(')',',.72)');ctx.fill();ctx.strokeStyle='rgba(255,255,255,.75)';ctx.lineWidth=1.3;ctx.stroke()});pts.forEach((c,i)=>{const[px,py]=projPts[i];ctx.beginPath();ctx.arc(px,py,5,0,Math.PI*2);ctx.fillStyle=labToSrgbHex(c.L,c.a,c.b,wp);ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=1.5;ctx.stroke();ctx.fillStyle='#f8fafc';ctx.font='bold 11px sans-serif';ctx.fillText(`${c.name} (${c.L.toFixed(0)},${c.a.toFixed(0)},${c.b.toFixed(0)})`,px+7,py+4)});ctx.fillStyle='#fff';ctx.font='bold 13px sans-serif';ctx.fillText(`EPD 3D L*a*b* 色域體積: ${Math.round(epdHullData.volume).toLocaleString()} ΔE³`,16,24)}
+
+(function(){const cv=document.getElementById('cv-epd-3d');let drag=false,lx=0,ly=0;const st=(x,y)=>{drag=true;lx=x;ly=y},mv=(x,y)=>{if(!drag)return;const ry=document.getElementById('rot-y'),rx=document.getElementById('rot-x');ry.value=((parseFloat(ry.value)+(x-lx)*.6+540)%360)-180;rx.value=Math.max(-85,Math.min(85,parseFloat(rx.value)+(y-ly)*.6));lx=x;ly=y;renderEpd3D()};cv.addEventListener('mousedown',e=>st(e.clientX,e.clientY));window.addEventListener('mousemove',e=>mv(e.clientX,e.clientY));window.addEventListener('mouseup',()=>drag=false);cv.addEventListener('touchstart',e=>{if(e.touches.length)st(e.touches[0].clientX,e.touches[0].clientY)});cv.addEventListener('touchmove',e=>{if(drag&&e.touches.length){e.preventDefault();mv(e.touches[0].clientX,e.touches[0].clientY)}},{passive:false});cv.addEventListener('touchend',()=>drag=false)})();
+
+function exportEpdCsv(){const wp=document.getElementById('epd-wp').value;let csv='\uFEFFName,L*,a*,b*,Reflectance_Y%,CIE_x,CIE_y,CIE_u_prime,CIE_v_prime\n';epdColors.forEach(c=>{const[X,Y,Z]=labToXyz(c.L,c.a,c.b,wp),s=X+Y+Z||1,x=X/s,y=Y/s,[u,v]=xyToUv(x,y);csv+=`"${c.name}",${c.L},${c.a},${c.b},${Y.toFixed(3)},${x.toFixed(4)},${y.toFixed(4)},${u.toFixed(4)},${v.toFixed(4)}\n`});csv+=`\n3D_Color_Volume_Lab3,${epdHullData.volume.toFixed(2)}\n`;const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8;'}));a.download='EPD_Colorimetry_Report.csv';a.click()}
+
+function updateConvInputs(){const cfg={xyY:['CIE x','CIE y','Y (%)',.3127,.3290,50],uvY:["CIE u'","CIE v'",'Y (%)',.1978,.4683,50],Lab:['L*','a*','b*',65,38.5,24.2],LCh:['L*','C* (彩度)','h° (色相角)',65,45.47,32.15],XYZ:['X','Y','Z',42.5,34,21.8]}[document.getElementById('conv-src').value];document.getElementById('lbl-c1').textContent=cfg[0];document.getElementById('lbl-c2').textContent=cfg[1];document.getElementById('lbl-c3').textContent=cfg[2];document.getElementById('in-c1').value=cfg[3];document.getElementById('in-c2').value=cfg[4];document.getElementById('in-c3').value=cfg[5];convertFromSource()}
+function convertFromSource(){const wp=document.getElementById('conv-wp').value,src=document.getElementById('conv-src').value,v1=parseFloat(document.getElementById('in-c1').value)||0,v2=parseFloat(document.getElementById('in-c2').value)||0,v3=parseFloat(document.getElementById('in-c3').value)||0;let X=0,Y=0,Z=0;if(src==='xyY'){Y=v3;X=v2>0?(v1/v2)*Y:0;Z=v2>0?((1-v1-v2)/v2)*Y:0}else if(src==='uvY'){const[x,y]=uvToXy(v1,v2);Y=v3;X=y>0?(x/y)*Y:0;Z=y>0?((1-x-y)/y)*Y:0}else if(src==='Lab')[X,Y,Z]=labToXyz(v1,v2,v3,wp);else if(src==='LCh'){const r=v3*Math.PI/180;[X,Y,Z]=labToXyz(v1,v2*Math.cos(r),v2*Math.sin(r),wp)}else[X,Y,Z]=[v1,v2,v3];const s=X+Y+Z||1,x=X/s,y=Y/s,[u,v]=xyToUv(x,y),[L,a,b]=xyzToLab(X,Y,Z,wp),C=Math.hypot(a,b),h=(Math.atan2(b,a)*180/Math.PI+360)%360,{cct,duv}=xyToCctDuv(x,y);document.getElementById('conv-swatch').style.background=xyzToSrgbHex(X,Y,Z);document.getElementById('conv-result-tbody').innerHTML=`<tr><td><b>CIE 1931 (x, y, Y)</b></td><td>x = ${x.toFixed(4)}</td><td>y = ${y.toFixed(4)}</td><td>Y = ${Y.toFixed(2)}%</td></tr><tr><td><b>CIE 1976 (u', v', Y)</b></td><td>u' = ${u.toFixed(4)}</td><td>v' = ${v.toFixed(4)}</td><td>Y = ${Y.toFixed(2)}%</td></tr><tr><td><b>CIE L*a*b* (${wp})</b></td><td>L* = ${L.toFixed(2)}</td><td>a* = ${a.toFixed(2)}</td><td>b* = ${b.toFixed(2)}</td></tr><tr><td><b>CIE L*C*h°</b></td><td>L* = ${L.toFixed(2)}</td><td>C* = ${C.toFixed(2)}</td><td>h° = ${h.toFixed(1)}°</td></tr><tr><td><b>CIE XYZ</b></td><td>X = ${X.toFixed(2)}</td><td>Y = ${Y.toFixed(2)}</td><td>Z = ${Z.toFixed(2)}</td></tr><tr><td><b>色溫與偏差</b></td><td>CCT = ${cct} K</td><td>Duv = ${duv>=0?'+':''}${duv.toFixed(4)}</td><td>-</td></tr>`}
+
+function ciede2000(L1,a1,b1,L2,a2,b2){const d2r=d=>d*Math.PI/180,r2d=r=>r*180/Math.PI,C1=Math.hypot(a1,b1),C2=Math.hypot(a2,b2),Cbar=(C1+C2)/2,G=.5*(1-Math.sqrt(Math.pow(Cbar,7)/(Math.pow(Cbar,7)+Math.pow(25,7)))),a1p=(1+G)*a1,a2p=(1+G)*a2,C1p=Math.hypot(a1p,b1),C2p=Math.hypot(a2p,b2),h1p=C1p===0?0:(r2d(Math.atan2(b1,a1p))+360)%360,h2p=C2p===0?0:(r2d(Math.atan2(b2,a2p))+360)%360,dLp=L2-L1,dCp=C2p-C1p;let dhp=0;if(C1p*C2p!==0){if(Math.abs(h2p-h1p)<=180)dhp=h2p-h1p;else if(h2p-h1p>180)dhp=h2p-h1p-360;else dhp=h2p-h1p+360}const dHp=2*Math.sqrt(C1p*C2p)*Math.sin(d2r(dhp/2)),Lbarp=(L1+L2)/2,Cbarp=(C1p+C2p)/2;let hbarp=h1p+h2p;if(C1p*C2p!==0){if(Math.abs(h1p-h2p)<=180)hbarp=(h1p+h2p)/2;else if(h1p+h2p<360)hbarp=(h1p+h2p+360)/2;else hbarp=(h1p+h2p-360)/2}const T=1-.17*Math.cos(d2r(hbarp-30))+.24*Math.cos(d2r(2*hbarp))+.32*Math.cos(d2r(3*hbarp+6))-.20*Math.cos(d2r(4*hbarp-63)),dT=30*Math.exp(-Math.pow((hbarp-275)/25,2)),RC=2*Math.sqrt(Math.pow(Cbarp,7)/(Math.pow(Cbarp,7)+Math.pow(25,7))),SL=1+(.015*Math.pow(Lbarp-50,2))/Math.sqrt(20+Math.pow(Lbarp-50,2)),SC=1+.045*Cbarp,SH=1+.015*Cbarp*T,RT=-Math.sin(d2r(2*dT))*RC;return{dE00:Math.sqrt(Math.pow(dLp/SL,2)+Math.pow(dCp/SC,2)+Math.pow(dHp/SH,2)+RT*(dCp/SC)*(dHp/SH)),dL:dLp,dC:dCp}}
+function calcDeltaE(){const L1=+document.getElementById('de-l1').value||0,a1=+document.getElementById('de-a1').value||0,b1=+document.getElementById('de-b1').value||0,L2=+document.getElementById('de-l2').value||0,a2=+document.getElementById('de-a2').value||0,b2=+document.getElementById('de-b2').value||0;document.getElementById('de-sw1').style.background=labToSrgbHex(L1,a1,b1);document.getElementById('de-sw2').style.background=labToSrgbHex(L2,a2,b2);const res=ciede2000(L1,a1,b1,L2,a2,b2),de76=Math.hypot(L2-L1,a2-a1,b2-b1);document.getElementById('de-kpis').innerHTML=`<div class="kpi"><div class="lbl">CIEDE2000 (&Delta;E<sub>00</sub>)</div><div class="val" style="color:#2563eb">${res.dE00.toFixed(2)}</div><div class="sub">人眼視覺加權標準</div></div><div class="kpi"><div class="lbl">CIE 1976 (&Delta;E*<sub>ab</sub>)</div><div class="val">${de76.toFixed(2)}</div><div class="sub">歐氏距離</div></div><div class="kpi"><div class="lbl">明度差 (&Delta;L*)</div><div class="val">${res.dL>=0?'+':''}${res.dL.toFixed(2)}</div><div class="sub">${res.dL>=0?'偏亮':'偏暗'}</div></div><div class="kpi"><div class="lbl">彩度差 (&Delta;C*)</div><div class="val">${res.dC>=0?'+':''}${res.dC.toFixed(2)}</div><div class="sub">${res.dC>=0?'較鮮艷':'較灰淡'}</div></div>`;document.getElementById('de-judge').textContent=res.dE00<1?'✅ ΔE00 < 1.0：人眼幾乎無法察覺差異（頂級色準）。':res.dE00<2?'🟢 1.0 ≤ ΔE00 < 2.0：僅並排比對可察覺細微差異（面板規格上限）。':res.dE00<3.5?'🟡 2.0 ≤ ΔE00 < 3.5：可察覺色差，商用顯示器可接受範圍。':'🔴 ΔE00 ≥ 3.5：明顯色差，建議檢查驅動波形或光譜匹配。'}
+
+function switchTab(idx){document.querySelectorAll('.tab').forEach((t,i)=>t.classList.toggle('active',i===idx));document.querySelectorAll('.page').forEach((p,i)=>p.classList.toggle('active',i===idx));if(idx===0)calcLCD();if(idx===1){renderEpdTable();calcEPD()}if(idx===2){convertFromSource();calcDeltaE()}}
+function exportCanvas(cid,fn){const a=document.createElement('a');a.download=fn;a.href=document.getElementById(cid).toDataURL('image/png',1);a.click()}
+if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+calcLCD();renderEpdTable();calcEPD();convertFromSource();calcDeltaE();
+</script></body></html>
